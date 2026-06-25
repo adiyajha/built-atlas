@@ -1,0 +1,361 @@
+import { useState, useRef, useEffect } from "react";
+
+const COLORS = {
+  bg: "#0B1120",
+  surface: "#111827",
+  surfaceHover: "#1A2540",
+  border: "#1E2D45",
+  amber: "#F59E0B",
+  amberDim: "#92400E",
+  blue: "#3B82F6",
+  green: "#10B981",
+  red: "#EF4444",
+  textPrimary: "#F1F5F9",
+  textSecondary: "#94A3B8",
+  textMuted: "#475569",
+};
+
+const API_URL = "https://api.anthropic.com/v1/messages";
+
+async function callClaude(systemPrompt, userPrompt) {
+  const res = await fetch(API_URL, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      model: "claude-sonnet-4-6",
+      max_tokens: 1000,
+      system: systemPrompt,
+      messages: [{ role: "user", content: userPrompt }],
+    }),
+  });
+  const data = await res.json();
+  return data.content?.[0]?.text || "";
+}
+
+function parseJSON(text) {
+  try {
+    const clean = text.replace(/```json|```/g, "").trim();
+    return JSON.parse(clean);
+  } catch {
+    return null;
+  }
+}
+
+const styles = {
+  app: { minHeight: "100vh", background: COLORS.bg, color: COLORS.textPrimary, fontFamily: "'Inter', system-ui, sans-serif" },
+  header: { borderBottom: `1px solid ${COLORS.border}`, background: "rgba(11,17,32,0.95)", backdropFilter: "blur(12px)", padding: "0 24px", height: 60, display: "flex", alignItems: "center", gap: 12, position: "sticky", top: 0, zIndex: 100 },
+  logo: { fontSize: 20, fontWeight: 700, background: `linear-gradient(90deg, ${COLORS.amber}, #FCD34D)`, WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent", letterSpacing: "-0.5px" },
+  badge: { fontSize: 10, fontWeight: 600, background: COLORS.amber, color: "#000", padding: "2px 7px", borderRadius: 99, letterSpacing: "0.5px" },
+  hero: { backgroundImage: `radial-gradient(circle at 20% 50%, rgba(245,158,11,0.06) 0%, transparent 60%), linear-gradient(rgba(30,45,69,0.15) 1px, transparent 1px), linear-gradient(90deg, rgba(30,45,69,0.15) 1px, transparent 1px)`, backgroundSize: "100% 100%, 40px 40px, 40px 40px", padding: "60px 24px", textAlign: "center", borderBottom: `1px solid ${COLORS.border}` },
+  heroTitle: { fontSize: "clamp(28px, 5vw, 52px)", fontWeight: 800, letterSpacing: "-1.5px", lineHeight: 1.1, marginBottom: 16 },
+  heroSub: { color: COLORS.textSecondary, fontSize: 16, maxWidth: 520, margin: "0 auto 32px", lineHeight: 1.6 },
+  tabs: { display: "flex", gap: 4, borderBottom: `1px solid ${COLORS.border}`, padding: "0 24px", overflowX: "auto" },
+  tab: (active) => ({ padding: "14px 18px", background: "none", border: "none", color: active ? COLORS.amber : COLORS.textSecondary, fontWeight: active ? 600 : 400, fontSize: 14, cursor: "pointer", borderBottom: active ? `2px solid ${COLORS.amber}` : "2px solid transparent", whiteSpace: "nowrap", transition: "color 0.2s" }),
+  main: { maxWidth: 900, margin: "0 auto", padding: "32px 24px" },
+  card: { background: COLORS.surface, border: `1px solid ${COLORS.border}`, borderRadius: 12, padding: 24, marginBottom: 20 },
+  cardTitle: { fontSize: 15, fontWeight: 600, marginBottom: 16, color: COLORS.textPrimary },
+  grid2: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 16 },
+  label: { display: "block", fontSize: 12, fontWeight: 500, color: COLORS.textSecondary, marginBottom: 6, textTransform: "uppercase", letterSpacing: "0.5px" },
+  input: { width: "100%", background: COLORS.bg, border: `1px solid ${COLORS.border}`, borderRadius: 8, padding: "10px 14px", color: COLORS.textPrimary, fontSize: 14, outline: "none", boxSizing: "border-box", transition: "border-color 0.2s" },
+  select: { width: "100%", background: COLORS.bg, border: `1px solid ${COLORS.border}`, borderRadius: 8, padding: "10px 14px", color: COLORS.textPrimary, fontSize: 14, outline: "none", boxSizing: "border-box", appearance: "none" },
+  btn: { background: `linear-gradient(135deg, ${COLORS.amber}, #D97706)`, color: "#000", border: "none", borderRadius: 8, padding: "12px 28px", fontWeight: 700, fontSize: 14, cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 8, transition: "opacity 0.2s, transform 0.1s" },
+  btnSm: { background: COLORS.surfaceHover, color: COLORS.textSecondary, border: `1px solid ${COLORS.border}`, borderRadius: 6, padding: "8px 16px", fontSize: 13, cursor: "pointer", fontWeight: 500 },
+  statBox: (color) => ({ background: `rgba(${color},0.08)`, border: `1px solid rgba(${color},0.2)`, borderRadius: 10, padding: "16px 20px" }),
+  progressBar: () => ({ height: 6, borderRadius: 99, background: COLORS.border, position: "relative", overflow: "hidden", marginTop: 8 }),
+  progressFill: (pct, color) => ({ height: "100%", width: `${pct}%`, background: color, borderRadius: 99, transition: "width 1s ease" }),
+  tag: (color) => ({ display: "inline-block", fontSize: 11, fontWeight: 600, padding: "3px 10px", borderRadius: 99, background: `rgba(${color},0.15)`, color: `rgb(${color})`, border: `1px solid rgba(${color},0.3)` }),
+  chatBubble: (isUser) => ({ display: "flex", justifyContent: isUser ? "flex-end" : "flex-start", marginBottom: 14 }),
+  bubble: (isUser) => ({ maxWidth: "80%", padding: "12px 16px", borderRadius: isUser ? "16px 4px 16px 16px" : "4px 16px 16px 16px", background: isUser ? `linear-gradient(135deg, ${COLORS.amber}, #D97706)` : COLORS.surfaceHover, color: isUser ? "#000" : COLORS.textPrimary, fontSize: 14, lineHeight: 1.6, border: isUser ? "none" : `1px solid ${COLORS.border}` }),
+  spinner: { width: 18, height: 18, border: "2px solid rgba(0,0,0,0.2)", borderTop: "2px solid #000", borderRadius: "50%", animation: "spin 0.7s linear infinite", display: "inline-block" },
+  timeline: { position: "relative", paddingLeft: 28 },
+  timelineLine: { position: "absolute", left: 8, top: 8, bottom: 8, width: 2, background: `linear-gradient(to bottom, ${COLORS.amber}, ${COLORS.blue}, ${COLORS.green})`, borderRadius: 99 },
+  timelineDot: (color) => ({ position: "absolute", left: -24, top: 4, width: 12, height: 12, borderRadius: "50%", background: color, border: `2px solid ${COLORS.bg}`, boxShadow: `0 0 8px ${color}` }),
+};
+
+function Spinner({ dark }) {
+  return <span style={{ ...styles.spinner, borderColor: dark ? "rgba(0,0,0,0.2)" : "rgba(255,255,255,0.2)", borderTopColor: dark ? "#000" : "#fff" }} />;
+}
+
+function ProjectForm({ onAnalyze, loading }) {
+  const [form, setForm] = useState({
+    type: "2BHK Residential", area: "1500", floors: "2",
+    location: "Lucknow, Uttar Pradesh", budget: "50",
+    materials: "Concrete, Bricks, Steel", timeline: "12",
+  });
+  const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
+  const fields = [
+    { label: "Project Type", key: "type", type: "select", options: ["2BHK Residential","3BHK Residential","Villa","Commercial Office","Warehouse","School/College","Hospital"] },
+    { label: "Total Area (sq ft)", key: "area", type: "number", placeholder: "1500" },
+    { label: "Number of Floors", key: "floors", type: "number", placeholder: "2" },
+    { label: "Location", key: "location", type: "text", placeholder: "City, State" },
+    { label: "Budget (₹ Lakhs)", key: "budget", type: "number", placeholder: "50" },
+    { label: "Preferred Materials", key: "materials", type: "text", placeholder: "Concrete, Steel, Bricks" },
+    { label: "Target Timeline (months)", key: "timeline", type: "number", placeholder: "12" },
+  ];
+  return (
+    <div>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 16, marginBottom: 24 }}>
+        {fields.map(({ label, key, type, options, placeholder }) => (
+          <div key={key}>
+            <label style={styles.label}>{label}</label>
+            {type === "select" ? (
+              <select style={styles.select} value={form[key]} onChange={set(key)}>
+                {options.map((o) => <option key={o}>{o}</option>)}
+              </select>
+            ) : (
+              <input style={styles.input} type={type} value={form[key]} onChange={set(key)} placeholder={placeholder} />
+            )}
+          </div>
+        ))}
+      </div>
+      <button style={{ ...styles.btn, opacity: loading ? 0.7 : 1 }} onClick={() => onAnalyze(form)} disabled={loading}>
+        {loading ? <Spinner dark /> : "⚡"}
+        {loading ? "Analyzing Project..." : "Generate AI Analysis"}
+      </button>
+    </div>
+  );
+}
+
+function CostEstimation({ data }) {
+  if (!data) return null;
+  const { total_min, total_max, breakdown, cost_per_sqft } = data;
+  const colors = ["245,158,11","59,130,246","16,185,129","167,139,250","244,114,182","52,211,153","96,165,250"];
+  return (
+    <div>
+      <div style={{ display: "flex", gap: 16, marginBottom: 24, flexWrap: "wrap" }}>
+        {[["MIN ESTIMATE", `₹${total_min}L`, "245,158,11"], ["MAX ESTIMATE", `₹${total_max}L`, "59,130,246"], ["COST/SQ FT", `₹${cost_per_sqft}`, "16,185,129"]].map(([l, v, c]) => (
+          <div key={l} style={{ ...styles.statBox(c), flex: 1, minWidth: 160 }}>
+            <div style={{ fontSize: 12, color: COLORS.textSecondary, marginBottom: 4 }}>{l}</div>
+            <div style={{ fontSize: 26, fontWeight: 800, color: `rgb(${c})` }}>{v}</div>
+          </div>
+        ))}
+      </div>
+      <div style={styles.cardTitle}>Cost Breakdown</div>
+      {breakdown?.map((item, i) => {
+        const pct = Math.round((item.amount / total_max) * 100);
+        const col = `rgb(${colors[i % colors.length]})`;
+        return (
+          <div key={i} style={{ marginBottom: 14 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 4 }}>
+              <span style={{ fontSize: 14 }}>{item.category}</span>
+              <span style={{ fontSize: 14, fontWeight: 600, color: col }}>₹{item.amount}L ({pct}%)</span>
+            </div>
+            <div style={styles.progressBar()}>
+              <div style={styles.progressFill(pct, col)} />
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function Timeline({ data }) {
+  if (!data?.phases) return null;
+  const phaseColors = [COLORS.amber, COLORS.blue, COLORS.green, "#A78BFA", "#F472B6", "#34D399"];
+  return (
+    <div style={styles.timeline}>
+      <div style={styles.timelineLine} />
+      {data.phases.map((phase, i) => (
+        <div key={i} style={{ position: "relative", marginBottom: 24, paddingLeft: 4 }}>
+          <div style={styles.timelineDot(phaseColors[i % phaseColors.length])} />
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
+            <div>
+              <div style={{ fontWeight: 600, fontSize: 15, marginBottom: 4 }}>{phase.name}</div>
+              <div style={{ color: COLORS.textSecondary, fontSize: 13, lineHeight: 1.5 }}>{phase.description}</div>
+              {phase.parallel && <div style={{ marginTop: 6 }}><span style={styles.tag("245,158,11")}>⚡ Parallelizable</span></div>}
+            </div>
+            <div style={{ textAlign: "right", minWidth: 80, marginLeft: 16, flexShrink: 0 }}>
+              <div style={{ fontSize: 18, fontWeight: 800, color: phaseColors[i % phaseColors.length] }}>{phase.duration_weeks}w</div>
+              <div style={{ fontSize: 11, color: COLORS.textMuted }}>weeks</div>
+            </div>
+          </div>
+        </div>
+      ))}
+      <div style={{ ...styles.statBox("59,130,246"), marginTop: 8 }}>
+        <span style={{ color: COLORS.textSecondary, fontSize: 13 }}>Total estimated duration: </span>
+        <span style={{ fontWeight: 700, color: COLORS.blue }}>{data.total_weeks} weeks (~{Math.ceil(data.total_weeks / 4)} months)</span>
+      </div>
+    </div>
+  );
+}
+
+function RiskAnalysis({ data }) {
+  if (!data?.risks) return null;
+  const levelColor = { High: "239,68,68", Medium: "245,158,11", Low: "16,185,129" };
+  return (
+    <div>
+      {data.risks.map((r, i) => (
+        <div key={i} style={{ background: COLORS.surfaceHover, border: `1px solid ${COLORS.border}`, borderRadius: 10, padding: 16, marginBottom: 12, borderLeft: `3px solid rgb(${levelColor[r.level] || "94,163,184"})` }}>
+          <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 8 }}>
+            <span style={{ fontWeight: 600, fontSize: 14 }}>{r.risk}</span>
+            <span style={styles.tag(levelColor[r.level] || "94,163,184")}>{r.level}</span>
+          </div>
+          <div style={{ color: COLORS.textSecondary, fontSize: 13, marginBottom: 8, lineHeight: 1.5 }}>{r.description}</div>
+          <div style={{ background: COLORS.bg, borderRadius: 6, padding: "8px 12px", fontSize: 13, color: COLORS.green }}>💡 {r.mitigation}</div>
+        </div>
+      ))}
+      {data.overall_risk && (
+        <div style={{ marginTop: 8, fontSize: 14, color: COLORS.textSecondary }}>
+          <strong style={{ color: COLORS.textPrimary }}>Overall Risk Level:</strong>{" "}
+          <span style={{ color: COLORS.amber }}>{data.overall_risk}</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Materials({ data }) {
+  if (!data?.materials) return null;
+  const scoreColor = (s) => s >= 8 ? COLORS.green : s >= 6 ? COLORS.amber : COLORS.red;
+  return (
+    <div style={styles.grid2}>
+      {data.materials.map((m, i) => (
+        <div key={i} style={{ background: COLORS.surfaceHover, border: `1px solid ${COLORS.border}`, borderRadius: 10, padding: 16, position: "relative", overflow: "hidden" }}>
+          {m.recommended && <div style={{ position: "absolute", top: 10, right: 10, ...styles.tag("16,185,129") }}>✓ Recommended</div>}
+          <div style={{ fontSize: 22, marginBottom: 8 }}>{m.emoji || "🏗️"}</div>
+          <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 4 }}>{m.name}</div>
+          <div style={{ color: COLORS.textSecondary, fontSize: 12, marginBottom: 12, lineHeight: 1.4 }}>{m.description}</div>
+          {[["Cost", m.scores?.cost], ["Durability", m.scores?.durability], ["Availability", m.scores?.availability]].map(([label, val]) => (
+            <div key={label} style={{ marginBottom: 8 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, color: COLORS.textSecondary, marginBottom: 3 }}>
+                <span>{label}</span><span style={{ color: scoreColor(val) }}>{val}/10</span>
+              </div>
+              <div style={{ height: 4, borderRadius: 99, background: COLORS.border }}>
+                <div style={{ height: "100%", width: `${val * 10}%`, background: scoreColor(val), borderRadius: 99 }} />
+              </div>
+            </div>
+          ))}
+          <div style={{ marginTop: 10, fontSize: 12, color: COLORS.textMuted }}>₹{m.price_range}/unit approx</div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function Chatbot({ projectContext }) {
+  const [messages, setMessages] = useState([{ role: "assistant", content: "👋 Hi! I'm your AI construction assistant. Ask me anything about your project — costs, materials, Vastu compliance, structural tips, or local regulations." }]);
+  const [input, setInput] = useState("");
+  const [loading, setLoading] = useState(false);
+  const bottomRef = useRef();
+  useEffect(() => { bottomRef.current?.scrollIntoView({ behavior: "smooth" }); }, [messages]);
+  const send = async () => {
+    if (!input.trim() || loading) return;
+    const userMsg = input.trim();
+    setInput("");
+    setMessages((m) => [...m, { role: "user", content: userMsg }]);
+    setLoading(true);
+    try {
+      const sys = `You are BuildAtlas AI — an expert construction planning assistant specializing in Indian construction projects. Current project context: ${projectContext || "No project analyzed yet"}. Give concise, practical answers. Use ₹ for costs. Be specific to Indian construction standards.`;
+      const history = messages.slice(-6).map((m) => `${m.role === "user" ? "User" : "Assistant"}: ${m.content}`).join("\n");
+      const reply = await callClaude(sys, `${history}\nUser: ${userMsg}`);
+      setMessages((m) => [...m, { role: "assistant", content: reply }]);
+    } catch { setMessages((m) => [...m, { role: "assistant", content: "Sorry, I hit an error. Please try again." }]); }
+    setLoading(false);
+  };
+  return (
+    <div>
+      <div style={{ height: 380, overflowY: "auto", marginBottom: 16, padding: "4px 0" }}>
+        {messages.map((m, i) => (
+          <div key={i} style={styles.chatBubble(m.role === "user")}>
+            <div style={styles.bubble(m.role === "user")}>{m.content}</div>
+          </div>
+        ))}
+        {loading && (
+          <div style={styles.chatBubble(false)}>
+            <div style={{ ...styles.bubble(false), display: "flex", gap: 6, alignItems: "center" }}>
+              <span style={{ color: COLORS.amber, fontSize: 16 }}>●</span>
+              <span style={{ color: COLORS.amber, fontSize: 16, opacity: 0.6 }}>●</span>
+              <span style={{ color: COLORS.amber, fontSize: 16, opacity: 0.3 }}>●</span>
+            </div>
+          </div>
+        )}
+        <div ref={bottomRef} />
+      </div>
+      <div style={{ display: "flex", gap: 10 }}>
+        <input style={{ ...styles.input, flex: 1 }} value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => e.key === "Enter" && send()} placeholder="Ask about costs, materials, Vastu, timelines..." />
+        <button style={{ ...styles.btn, padding: "10px 20px" }} onClick={send} disabled={loading}>Send</button>
+      </div>
+      <div style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap" }}>
+        {["Vastu tips for this project","How to reduce costs by 20%","Best labour strategy","Monsoon precautions"].map((q) => (
+          <button key={q} style={styles.btnSm} onClick={() => setInput(q)}>{q}</button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export default function App() {
+  const [activeTab, setActiveTab] = useState("input");
+  const [loading, setLoading] = useState(false);
+  const [results, setResults] = useState({});
+  const [projectCtx, setProjectCtx] = useState("");
+  const [analyzed, setAnalyzed] = useState(false);
+  const TABS = [
+    { id: "input", label: "📋 Project Input" },
+    { id: "cost", label: "💰 Cost Estimation" },
+    { id: "timeline", label: "📅 Schedule" },
+    { id: "risk", label: "⚠️ Risk Analysis" },
+    { id: "materials", label: "🧱 Materials" },
+    { id: "chat", label: "🤖 AI Assistant" },
+  ];
+  const analyze = async (form) => {
+    setLoading(true); setActiveTab("cost");
+    const ctx = `${form.type}, ${form.area} sqft, ${form.floors} floors, ${form.location}, budget ₹${form.budget}L, materials: ${form.materials}`;
+    setProjectCtx(ctx);
+    const SYS = "You are a senior construction estimator specializing in Indian projects. Always respond with ONLY valid JSON, no markdown, no explanation.";
+    try {
+      const costRaw = await callClaude(SYS, `Project: ${ctx}.\nReturn JSON: {"total_min":number,"total_max":number,"cost_per_sqft":number,"breakdown":[{"category":string,"amount":number}]} with 6-7 categories like Foundation,Structure,Brick/Block,Roofing,Flooring/Finishing,Electrical & Plumbing,Miscellaneous. amounts in lakhs.`);
+      const timelineRaw = await callClaude(SYS, `Project: ${ctx}, target ${form.timeline} months.\nReturn JSON: {"total_weeks":number,"phases":[{"name":string,"duration_weeks":number,"description":string,"parallel":boolean}]} with 6-8 phases`);
+      const riskRaw = await callClaude(SYS, `Project: ${ctx} in India.\nReturn JSON: {"overall_risk":"Low/Medium/High","risks":[{"risk":string,"level":"High/Medium/Low","description":string,"mitigation":string}]} with 5 risks`);
+      const matRaw = await callClaude(SYS, `Project: ${ctx}.\nReturn JSON: {"materials":[{"name":string,"emoji":string,"description":string,"recommended":boolean,"price_range":string,"scores":{"cost":number,"durability":number,"availability":number}}]} 4 materials: Concrete, Steel, AAC Blocks, Red Bricks. scores 1-10.`);
+      setResults({ cost: parseJSON(costRaw), timeline: parseJSON(timelineRaw), risk: parseJSON(riskRaw), materials: parseJSON(matRaw) });
+      setAnalyzed(true);
+    } catch (e) { console.error(e); }
+    setLoading(false);
+  };
+  return (
+    <div style={styles.app}>
+      <style>{`
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        ::-webkit-scrollbar { width: 6px; } ::-webkit-scrollbar-track { background: #0B1120; } ::-webkit-scrollbar-thumb { background: #1E2D45; border-radius: 99px; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        input:focus, select:focus { border-color: #F59E0B !important; }
+      `}</style>
+      <header style={styles.header}>
+        <span style={{ fontSize: 22 }}>🏗️</span>
+        <span style={styles.logo}>BuildAtlas</span>
+        <span style={styles.badge}>GEN AI</span>
+        <span style={{ marginLeft: "auto", fontSize: 12, color: COLORS.textMuted }}>AI-Powered Construction Planning</span>
+      </header>
+      <div style={styles.hero}>
+        <h1 style={styles.heroTitle}>Plan Smarter. <span style={{ background: `linear-gradient(90deg, ${COLORS.amber}, #FCD34D)`, WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent" }}>Build Faster.</span></h1>
+        <p style={styles.heroSub}>Enter your project details and get AI-generated cost estimates, smart schedules, risk analysis, and material recommendations in seconds.</p>
+        {!analyzed && (
+          <div style={{ display: "flex", gap: 12, justifyContent: "center", flexWrap: "wrap" }}>
+            {["Cost Estimation","Smart Scheduling","Risk Prediction","Material Analysis"].map((f) => (
+              <span key={f} style={{ fontSize: 12, color: COLORS.textSecondary, background: COLORS.surface, border: `1px solid ${COLORS.border}`, padding: "6px 14px", borderRadius: 99 }}>{f}</span>
+            ))}
+          </div>
+        )}
+      </div>
+      <div style={styles.tabs}>
+        {TABS.map(({ id, label }) => (
+          <button key={id} style={styles.tab(activeTab === id)} onClick={() => setActiveTab(id)}>
+            {label}
+            {loading && id !== "input" && id !== "chat" && <span style={{ marginLeft: 6, fontSize: 10, color: COLORS.amber }}>•</span>}
+          </button>
+        ))}
+      </div>
+      <main style={styles.main}>
+        {activeTab === "input" && <div style={styles.card}><div style={styles.cardTitle}>🏗️ Project Details</div><ProjectForm onAnalyze={analyze} loading={loading} /></div>}
+        {activeTab === "cost" && <div style={styles.card}><div style={styles.cardTitle}>💰 AI Cost Estimation</div>{loading ? <div style={{textAlign:"center",padding:60,color:COLORS.textSecondary}}><div style={{fontSize:32,marginBottom:12}}>🔮</div><div style={{fontWeight:600}}>Calculating costs...</div></div> : results.cost ? <CostEstimation data={results.cost} /> : <div style={{textAlign:"center",padding:60,color:COLORS.textMuted}}>Submit your project details to generate cost estimates.</div>}</div>}
+        {activeTab === "timeline" && <div style={styles.card}><div style={styles.cardTitle}>📅 Construction Schedule</div>{loading ? <div style={{textAlign:"center",padding:60,color:COLORS.textSecondary}}><div style={{fontSize:32,marginBottom:12}}>📅</div><div style={{fontWeight:600}}>Building timeline...</div></div> : results.timeline ? <Timeline data={results.timeline} /> : <div style={{textAlign:"center",padding:60,color:COLORS.textMuted}}>Submit your project to generate a schedule.</div>}</div>}
+        {activeTab === "risk" && <div style={styles.card}><div style={styles.cardTitle}>⚠️ Risk Analysis</div>{loading ? <div style={{textAlign:"center",padding:60,color:COLORS.textSecondary}}><div style={{fontSize:32,marginBottom:12}}>⚠️</div><div style={{fontWeight:600}}>Identifying risks...</div></div> : results.risk ? <RiskAnalysis data={results.risk} /> : <div style={{textAlign:"center",padding:60,color:COLORS.textMuted}}>Submit your project to analyze risks.</div>}</div>}
+        {activeTab === "materials" && <div style={styles.card}><div style={styles.cardTitle}>🧱 Material Recommendations</div>{loading ? <div style={{textAlign:"center",padding:60,color:COLORS.textSecondary}}><div style={{fontSize:32,marginBottom:12}}>🧱</div><div style={{fontWeight:600}}>Comparing materials...</div></div> : results.materials ? <Materials data={results.materials} /> : <div style={{textAlign:"center",padding:60,color:COLORS.textMuted}}>Submit your project to get material recommendations.</div>}</div>}
+        {activeTab === "chat" && <div style={styles.card}><div style={styles.cardTitle}>🤖 AI Construction Assistant</div><Chatbot projectContext={projectCtx} /></div>}
+      </main>
+    </div>
+  );
+}
